@@ -137,3 +137,13 @@ def test_readme_rows_come_from_the_tables():
     known = set((report.RESULTS / "tables.md").read_text().splitlines())
     rows = [line for line in Path("README.md").read_text().splitlines() if re.match(r"\| (TF-IDF|DistilBERT|DeepSeek)", line)]
     assert rows and set(rows) <= known
+
+
+def test_facts_are_found_in_other_wording_but_not_when_wrong():
+    assert ablation.states("It met its endpoint with a hazard ratio of **0.74**.", "hazard ratio 0.74")
+    assert ablation.states("an ECOG performance status of 0 or 1", "ECOG status 0 or 1")
+    assert ablation.states("Bring a **specialist referral**.", "a specialist referral")
+    assert ablation.states("costs $1,140 per vial", "$1,140")
+    assert not ablation.states("hazard ratio of 0.75", "hazard ratio 0.74")
+    assert not ablation.states("form PA-98", "PA-987")
+    assert not ablation.states("the ratio was 0.74 and the hazard was low", "hazard ratio 0.74")

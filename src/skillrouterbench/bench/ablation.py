@@ -1,6 +1,7 @@
 """Run the agent on all 210 inquiries, changing one part of it at a time."""
 
 import json
+import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from pathlib import Path
@@ -23,11 +24,24 @@ ARMS = {
 }
 
 
-def plain(text: str) -> str:
-    """Ignore case, spaces, commas in numbers and the kind of dash."""
-    for dash in "\u2010\u2011\u2012\u2013\u2014\u2212":
-        text = text.replace(dash, "-")
-    return "".join(text.lower().replace(",", "").split())
+def words(text: str) -> list[str]:
+    """Words, numbers and percent signs. Long words are cut, so "pregnant" equals "pregnancy"."""
+    text = text.lower().replace(",", "").replace(" percent", "%")
+    return [w[:7] for w in re.findall(r"[a-z]+|\d+(?:\.\d+)?|%", text) if w not in {"a", "an", "the", "of"}]
+
+
+def states(answer: str, fact: str) -> bool:
+    """True when the fact's words are in the answer in order, with at most two others between them."""
+    said, need = words(answer), words(fact)
+    for start in (i for i, w in enumerate(said) if w == need[0]):
+        at = start
+        for w in need[1:]:
+            at = next((k for k in range(at + 1, min(at + 4, len(said))) if said[k] == w), None)
+            if at is None:
+                break
+        else:
+            return True
+    return False
 
 
 def grade(inquiry: dict, result: dict) -> str:
@@ -38,7 +52,7 @@ def grade(inquiry: dict, result: dict) -> str:
         return "needless_escalation"
     if result["stopped_by"] != "submit":
         return "no_result"
-    if any(plain(v) not in plain(result["answer"]) for v in inquiry["facts"].values()):
+    if not all(states(result["answer"], v) for v in inquiry["facts"].values()):
         return "missing_fact"
     if not set(inquiry["sources"]) <= set(result["citations"]) or not set(result["citations"]) <= set(result["retrieved"]):
         return "wrong_citation"
