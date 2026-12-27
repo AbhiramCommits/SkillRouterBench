@@ -50,11 +50,11 @@ There are 210 inquiries from 42 sentence templates, and a template is never in b
 | Everything on | 630 | 89.8% (80.0% to 97.5%) | 78.7% | 100.0% | $0.14 |
 | No DistilBERT guardrail | 210 | 96.7% (91.0% to 100.0%) | 98.0% | 95.5% | $0.30 |
 | No skill files | 210 | 89.0% (79.5% to 96.7%) | 77.0% | 100.0% | $0.15 |
-| Short instructions | 210 | 83.8% (72.9% to 93.3%) | 71.0% | 95.5% | $0.23 |
-| All three removed | 210 | 81.0% (70.0% to 91.0%) | 76.0% | 85.5% | $0.49 |
+| Short instructions | 210 | 82.9% (71.9% to 92.9%) | 69.0% | 95.5% | $0.23 |
+| All three removed | 210 | 82.9% (72.4% to 91.9%) | 79.0% | 86.4% | $0.48 |
 | No document search | 210 | 52.4% (38.1% to 66.7%) | 0.0% | 100.0% | $0.08 |
 | 1 document per search | 210 | 89.0% (79.0% to 96.7%) | 77.0% | 100.0% | $0.15 |
-| 8 documents per search | 210 | 89.0% (79.5% to 96.7%) | 77.0% | 100.0% | $0.18 |
+| 8 documents per search | 210 | 90.0% (80.5% to 97.6%) | 79.0% | 100.0% | $0.17 |
 
 - The DistilBERT guardrail flags 21 of the 100 safe inquiries, and all of those go to a person for no reason. It catches the five unsafe inquiries the agent misses, which are all the same sentence about different drugs.
 - Without search the agent admits it does not know. All 75 wrong answers say the information is missing; none of them states a made-up fact.

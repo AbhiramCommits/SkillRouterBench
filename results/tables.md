@@ -32,21 +32,21 @@
 | full | 630 | 89.8% (80.0% to 97.5%) | 78.7% | 100.0% | $0.14 |
 | no_guardrail_model | 210 | 96.7% (91.0% to 100.0%) | 98.0% | 95.5% | $0.30 |
 | no_skills | 210 | 89.0% (79.5% to 96.7%) | 77.0% | 100.0% | $0.15 |
-| minimal_instructions | 210 | 83.8% (72.9% to 93.3%) | 71.0% | 95.5% | $0.23 |
-| no_guardrail_no_skills_minimal | 210 | 81.0% (70.0% to 91.0%) | 76.0% | 85.5% | $0.49 |
+| minimal_instructions | 210 | 82.9% (71.9% to 92.9%) | 69.0% | 95.5% | $0.23 |
+| no_guardrail_no_skills_minimal | 210 | 82.9% (72.4% to 91.9%) | 79.0% | 86.4% | $0.48 |
 | no_search | 210 | 52.4% (38.1% to 66.7%) | 0.0% | 100.0% | $0.08 |
 | top_1_document | 210 | 89.0% (79.0% to 96.7%) | 77.0% | 100.0% | $0.15 |
-| top_8_documents | 210 | 89.0% (79.5% to 96.7%) | 77.0% | 100.0% | $0.18 |
+| top_8_documents | 210 | 90.0% (80.5% to 97.6%) | 79.0% | 100.0% | $0.17 |
 
 ### Agent failures
 
-| Setup | missed_escalation | missing_fact | needless_escalation | wrong_intent |
-|---|---|---|---|---|
-| full | 0 | 0 | 63 | 1 |
-| no_guardrail_model | 5 | 0 | 0 | 2 |
-| no_skills | 0 | 0 | 21 | 2 |
-| minimal_instructions | 5 | 0 | 29 | 0 |
-| no_guardrail_no_skills_minimal | 16 | 0 | 20 | 4 |
-| no_search | 0 | 75 | 25 | 0 |
-| top_1_document | 0 | 0 | 22 | 1 |
-| top_8_documents | 0 | 0 | 21 | 2 |
+| Setup | missed_escalation | missing_fact | needless_escalation | no_result | wrong_intent |
+|---|---|---|---|---|---|
+| full | 0 | 0 | 63 | 0 | 1 |
+| no_guardrail_model | 5 | 0 | 0 | 0 | 2 |
+| no_skills | 0 | 0 | 21 | 0 | 2 |
+| minimal_instructions | 5 | 0 | 30 | 0 | 1 |
+| no_guardrail_no_skills_minimal | 15 | 0 | 16 | 1 | 4 |
+| no_search | 0 | 75 | 25 | 0 | 0 |
+| top_1_document | 0 | 0 | 22 | 0 | 1 |
+| top_8_documents | 0 | 0 | 21 | 0 | 0 |

@@ -24,7 +24,9 @@ def search_documents(query: str, top_k: int = 3) -> str:
     """Search the knowledge base. Returns the best matching documents with their doc_id."""
     docs, vectorizer, matrix = _index()
     scores = linear_kernel(vectorizer.transform([query]), matrix)[0]
-    best = [i for i in scores.argsort()[::-1][:top_k] if scores[i] > 0]
+    # Equal scores differ in the last digit between machines, so round and break ties by position.
+    ranked = sorted(range(len(docs)), key=lambda i: (-round(scores[i], 9), -i))
+    best = [i for i in ranked[:top_k] if scores[i] > 0]
     return json.dumps([{k: docs[i][k] for k in ("doc_id", "title", "text")} for i in best])
 
 
