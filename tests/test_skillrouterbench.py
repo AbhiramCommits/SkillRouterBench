@@ -13,7 +13,7 @@ from skillrouterbench.agent.runtime import Agent, AgentConfig, demo_inquiries
 from skillrouterbench.bench import ablation, report
 from skillrouterbench.classifiers.encoder import fit_temperature, pick_threshold, softmax
 from skillrouterbench.data.generate import INTENTS, documents, folds, inquiries
-from skillrouterbench.llm import LLM, NotRecorded, cost_usd, is_peak
+from skillrouterbench.llm import LLM, NotRecordedError, cost_usd, is_peak
 
 
 def test_no_template_is_in_two_folds():
@@ -59,7 +59,7 @@ def test_cost_uses_cache_price_and_peak_hours():
 
 
 def test_offline_client_refuses_to_invent_an_answer(tmp_path):
-    with pytest.raises(NotRecorded):
+    with pytest.raises(NotRecordedError):
         LLM("none", tmp_path, live=False).chat([{"role": "user", "content": "hi"}])
 
 

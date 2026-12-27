@@ -56,7 +56,7 @@ def main():
         for arm, (config, repeats) in ARMS.items():
             agent = Agent(llm, config, gate=needs_review.__getitem__)
             jobs = [(repeat, r) for repeat in range(repeats) for r in rows]
-            with ThreadPoolExecutor(8) as pool:
+            with ThreadPoolExecutor(48) as pool:
                 results = list(pool.map(lambda j, a=agent: asdict(a.run(j[1]["text"], j[0])), jobs))
             grades = [grade(r, result) for (_, r), result in zip(jobs, results, strict=True)]
             for (repeat, r), result, g in zip(jobs, results, grades, strict=True):

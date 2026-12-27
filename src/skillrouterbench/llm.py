@@ -19,7 +19,7 @@ RECORDINGS = Path("fixtures/deepseek")
 PRICE = {"cache_hit": 0.003, "cache_miss": 0.15, "output": 0.60}
 
 
-class NotRecorded(LookupError):
+class NotRecordedError(LookupError):
     """There is no API key and no recording of this exact request."""
 
 
@@ -63,7 +63,7 @@ class LLM:
         if request in self.saved:
             return self.saved[request]
         if not self.live:
-            raise NotRecorded(f"{self.path}: no recording for this request; set DEEPSEEK_API_KEY")
+            raise NotRecordedError(f"{self.path}: no recording for this request; set DEEPSEEK_API_KEY")
         row = {"request": request, **self._send(body)}
         with self.lock:
             self.saved[request] = row

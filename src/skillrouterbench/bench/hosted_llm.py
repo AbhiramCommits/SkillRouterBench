@@ -37,7 +37,7 @@ def ask(llm: LLM, task: str, labels: list[str], text: str, examples: list[tuple[
 
 def run(name: str, task: str, labels: list[str], items: list[tuple[str, int, list]], extra: dict):
     llm = LLM(name, Path("recordings"))
-    with ThreadPoolExecutor(8) as pool:
+    with ThreadPoolExecutor(32) as pool:
         rows = list(pool.map(lambda item: ask(llm, task, labels, item[0], item[2]), items))
     out = {**extra, "labels": labels, "true": [t for _, t, _ in items]}
     for key in rows[0]:
