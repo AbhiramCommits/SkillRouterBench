@@ -4,6 +4,7 @@ import csv
 import hashlib
 import io
 import random
+import time
 from pathlib import Path
 
 import httpx
@@ -16,10 +17,19 @@ SHA256 = {
 }
 
 
+def download(url: str) -> bytes:
+    for attempt in range(6):
+        reply = httpx.get(url, timeout=60)
+        if reply.status_code < 500:
+            break
+        time.sleep(2**attempt)
+    return reply.raise_for_status().content
+
+
 def load(split: str, cache: Path = Path("data/banking77")) -> list[dict]:
     path = cache / f"{split}.csv"
     if not path.exists():
-        content = httpx.get(URL.format(commit=COMMIT, split=split), timeout=60).raise_for_status().content
+        content = download(URL.format(commit=COMMIT, split=split))
         if hashlib.sha256(content).hexdigest() != SHA256[split]:
             raise ValueError(f"{split}.csv is not the expected file")
         cache.mkdir(parents=True, exist_ok=True)

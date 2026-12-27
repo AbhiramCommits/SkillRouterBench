@@ -8,6 +8,7 @@ on:
     paths:
       - src/skillrouterbench/classifiers/encoder.py
       - src/skillrouterbench/bench/local_models.py
+      - src/skillrouterbench/data/**
       - .github/workflows/benchmark.yml
 
 jobs:
@@ -15,6 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
+      fail-fast: false
       matrix:
         data: [pharma, banking77]
     env:
