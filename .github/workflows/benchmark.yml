@@ -1,0 +1,45 @@
+name: Local models
+
+# Trains and tests the self-hosted classifiers. Needs no API key.
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore: [main]
+    paths:
+      - src/skillrouterbench/classifiers/encoder.py
+      - src/skillrouterbench/bench/local_models.py
+      - src/skillrouterbench/data/**
+      - .github/workflows/benchmark.yml
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        data: [pharma, banking77]
+    env:
+      PYTHONPATH: src
+      TOKENIZERS_PARALLELISM: "false"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m skillrouterbench.bench.local_models --data ${{ matrix.data }} --save models
+      - uses: actions/upload-artifact@v5
+        with:
+          name: predictions-${{ matrix.data }}
+          path: results/predictions
+      - name: Serve the trained models from the container
+        if: matrix.data == 'pharma'
+        run: |
+          docker compose up -d --build
+          timeout 120 sh -c 'until curl -sf localhost:8000/docs >/dev/null; do sleep 2; done'
+          for path in route guardrail; do
+            curl -sf localhost:8000/$path -H 'Content-Type: application/json' \
+              -d '{"text": "Our patient had a rash after CardioVibe."}'; echo
+          done

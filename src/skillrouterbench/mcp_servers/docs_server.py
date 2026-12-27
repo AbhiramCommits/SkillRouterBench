@@ -1,58 +1,40 @@
-"""MCP docs search and retrieval server using TF-IDF."""
+"""MCP server that searches the knowledge base with TF-IDF."""
 
 import json
-from pathlib import Path
+from functools import cache
 
 from mcp.server.fastmcp import FastMCP
 from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.metrics.pairwise import cosine_similarity
+from sklearn.metrics.pairwise import linear_kernel
 
-mcp = FastMCP("DocsServer")
+from skillrouterbench.data.generate import documents
 
-# Load documents corpus
-DOCS_PATH = Path("data/kb/documents.jsonl")
-documents = []
-if DOCS_PATH.exists():
-    with open(DOCS_PATH, "r") as f:
-        for line in f:
-            documents.append(json.loads(line))
+mcp = FastMCP("DocsServer", log_level="WARNING")
 
-corpus = [d["text"] for d in documents] if documents else [""]
-vectorizer = TfidfVectorizer()
-tfidf_matrix = vectorizer.fit_transform(corpus) if documents else None
+
+@cache
+def _index():
+    docs = documents()
+    vectorizer = TfidfVectorizer(sublinear_tf=True)
+    return docs, vectorizer, vectorizer.fit_transform([f"{d['title']} {d['text']}" for d in docs])
 
 
 @mcp.tool()
 def search_documents(query: str, top_k: int = 3) -> str:
-    """Search knowledge base documents using TF-IDF cosine similarity."""
-    if not documents or tfidf_matrix is None:
-        return json.dumps([])
-
-    query_vec = vectorizer.transform([query])
-    sims = cosine_similarity(query_vec, tfidf_matrix).flatten()
-    top_indices = sims.argsort()[::-1][:top_k]
-
-    results = []
-    for idx in top_indices:
-        if sims[idx] > 0.0:
-            doc = documents[idx]
-            results.append({
-                "doc_id": doc["doc_id"],
-                "title": doc["title"],
-                "section": doc["section"],
-                "text": doc["text"],
-                "score": float(sims[idx]),
-            })
-    return json.dumps(results)
+    """Search the knowledge base. Returns the best matching documents with their doc_id."""
+    docs, vectorizer, matrix = _index()
+    scores = linear_kernel(vectorizer.transform([query]), matrix)[0]
+    # Equal scores differ in the last digit between machines, so round and break ties by position.
+    ranked = sorted(range(len(docs)), key=lambda i: (-round(scores[i], 9), -i))
+    best = [i for i in ranked[:top_k] if scores[i] > 0]
+    return json.dumps([{k: docs[i][k] for k in ("doc_id", "title", "text")} for i in best])
 
 
 @mcp.tool()
 def get_document(doc_id: str) -> str:
-    """Retrieve a specific document by its doc_id."""
-    for doc in documents:
-        if doc["doc_id"] == doc_id:
-            return json.dumps(doc)
-    return json.dumps({"error": f"Document {doc_id} not found"})
+    """Return one document by its doc_id."""
+    match = [d for d in _index()[0] if d["doc_id"] == doc_id]
+    return json.dumps(match[0] if match else {"error": f"{doc_id} not found"})
 
 
 if __name__ == "__main__":
