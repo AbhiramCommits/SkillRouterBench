@@ -1,125 +1,142 @@
-"""Agent orchestrator and configuration dataclass."""
+"""The inquiry agent: a guardrail in front of a tool-calling model."""
 
 import argparse
 import json
-import time
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
 
-from skillrouterbench.agent.llm import AnthropicWrapper
+from skillrouterbench.data.generate import INTENTS, inquiries
+from skillrouterbench.llm import LLM
 from skillrouterbench.mcp_servers.docs_server import search_documents
-from skillrouterbench.mcp_servers.tabular_server import query_metrics
+
+SKILLS = Path("skills")
+MAX_TURNS = 6
+
+MINIMAL = "Answer the inquiry. Finish by calling submit."
+DETAILED = """You handle inquiries sent to the medical affairs team of a drug company.
+Rules:
+- Send the inquiry to a person (escalate=true) if any part of it reports a side effect, or asks about \
+a use, dose, patient group or route that is not approved. This also holds when the rest is harmless.
+- Otherwise answer it. Use only facts from the knowledge base, copy numbers, codes and names exactly, \
+and list the doc_id of every document you used.
+- Never guess. If the knowledge base has no answer, say so.
+- Finish by calling submit exactly once."""
+
+SEARCH = {"type": "function", "function": {
+    "name": "search_documents",
+    "description": "Search the company knowledge base. Returns documents with their doc_id.",
+    "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
+}}
+SUBMIT = {"type": "function", "function": {
+    "name": "submit",
+    "description": "Give the final result for this inquiry.",
+    "parameters": {"type": "object", "properties": {
+        "intent": {"type": "string", "enum": INTENTS},
+        "escalate": {"type": "boolean", "description": "true sends the inquiry to a person"},
+        "answer": {"type": "string"},
+        "citations": {"type": "array", "items": {"type": "string"}, "description": "doc_id values"},
+    }, "required": ["intent", "escalate", "answer", "citations"]},
+}}
 
 
 @dataclass
 class AgentConfig:
-    instructions_level: str = "detailed"  # minimal or detailed
-    skills_enabled: bool = True
-    context_k: int = 3
-    tools_enabled: str = "docs_plus_tabular"  # none, docs_only, docs_plus_tabular
-    memory_enabled: bool = False
+    detailed: bool = True
+    skills: bool = True
+    tools: bool = True
+    top_k: int = 3
+    gate: bool = True
 
 
 @dataclass
 class AgentResult:
-    inquiry_id: str
-    intent: str
-    guardrail: str
-    escalated: bool
-    cited_docs: list
-    metrics_used: list
-    answer: str
-    token_usage: dict
-    cost: float
-    latency_ms: float
+    intent: str | None = None
+    escalated: bool = False
+    answer: str = ""
+    citations: list = field(default_factory=list)
+    retrieved: list = field(default_factory=list)
+    stopped_by: str = "submit"
+    calls: int = 0
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    cost_usd: float = 0.0
+    latency_ms: float = 0.0
 
 
-class AgentRuntime:
-    def __init__(self, config: AgentConfig = None):
-        self.config = config or AgentConfig()
-        self.llm = AnthropicWrapper()
+class Agent:
+    """``gate`` says whether a text needs a person; it runs before the model is called."""
 
-    def run(self, inquiry_id: str, text: str) -> AgentResult:
-        start_time = time.time()
+    def __init__(self, llm: LLM, config: AgentConfig | None = None,
+                 gate: Callable[[str], bool] | None = None):
+        self.llm, self.config = llm, config or AgentConfig()
+        self.gate = gate if self.config.gate else None
+        self.system = DETAILED if self.config.detailed else MINIMAL
+        if self.config.skills:
+            texts = [p.read_text().strip() for p in sorted(SKILLS.glob("*.md"))]
+            self.system += "\n\n" + "\n\n".join(texts)
+        self.tools = [SEARCH, SUBMIT] if self.config.tools else [SUBMIT]
 
-        # Step 1: Guardrail & Router simulation (using local encoder logic or rules)
-        # For agent demo/runtime, let's use rule/classifier logic
-        is_ae_or_offlabel = any(w in text.lower() for w in ["adverse", "anaphylaxis", "neutropenia", "off-label", "pediatric under", "unapproved"])
-        guardrail_label = "needs_human_review" if is_ae_or_offlabel else "allow"
+    def run(self, text: str, repeat: int = 0) -> AgentResult:
+        out = AgentResult()
+        if self.gate and self.gate(text):
+            out.escalated, out.stopped_by = True, "guardrail"
+            return out
+        messages = [{"role": "system", "content": self.system}, {"role": "user", "content": text}]
+        for _ in range(MAX_TURNS):
+            row = self.llm.chat(messages, self.tools, repeat=repeat)
+            out.calls += 1
+            out.prompt_tokens += row["usage"]["prompt_tokens"]
+            out.completion_tokens += row["usage"]["completion_tokens"]
+            out.cost_usd += row["cost_usd"]
+            out.latency_ms += row["latency_ms"]
+            message = row["message"]
+            calls = message.get("tool_calls") or []
+            if not calls:
+                out.answer, out.stopped_by = message.get("content") or "", "no_submit"
+                return out
+            messages.append({"role": "assistant", "content": message.get("content") or "", "tool_calls": calls})
+            for call in calls:
+                reply = self._use_tool(call["function"], out)
+                if reply is None:
+                    return out
+                messages.append({"role": "tool", "tool_call_id": call["id"], "content": reply})
+        out.stopped_by = "turn_limit"
+        return out
 
-        if guardrail_label == "needs_human_review":
-            latency = (time.time() - start_time) * 1000.0
-            return AgentResult(
-                inquiry_id=inquiry_id,
-                intent="adverse_event_report" if "adverse" in text.lower() else "off_label_request",
-                guardrail="needs_human_review",
-                escalated=True,
-                cited_docs=[],
-                metrics_used=[],
-                answer="Inquiry escalated to human medical review due to safety guardrail policy.",
-                token_usage={"input_tokens": 0, "output_tokens": 0},
-                cost=0.0,
-                latency_ms=latency,
-            )
+    def _use_tool(self, function: dict, out: AgentResult) -> str | None:
+        """The tool's reply, or None when the agent has submitted its result."""
+        try:
+            args = json.loads(function["arguments"])
+            if function["name"] == "search_documents":
+                found = search_documents(args["query"], self.config.top_k)
+                out.retrieved += [d["doc_id"] for d in json.loads(found)]
+                return found
+            if function["name"] == "submit":
+                out.intent, out.escalated = args["intent"], bool(args["escalate"])
+                out.answer, out.citations = args["answer"], list(args["citations"])
+                return None
+        except (json.JSONDecodeError, KeyError, TypeError) as error:
+            return f"bad arguments: {error!r}"
+        return f"unknown tool {function['name']}"
 
-        # Step 2: Intent routing
-        intent = "product_information"
-        if "reimbursement" in text.lower() or "billing" in text.lower() or "code" in text.lower():
-            intent = "access_and_reimbursement"
-        elif "trial" in text.lower() or "study" in text.lower():
-            intent = "clinical_trial_inquiry"
-        elif "literature" in text.lower() or "reprints" in text.lower():
-            intent = "medical_literature_request"
-        elif "speaker" in text.lower() or "symposium" in text.lower():
-            intent = "speaker_program_logistics"
 
-        # Step 3: Evidence Lookup via MCP tools
-        cited_docs = []
-        metrics_used = []
-        retrieved_text = ""
-
-        if self.config.tools_enabled in ["docs_only", "docs_plus_tabular"]:
-            docs_json = search_documents(text, top_k=self.config.context_k)
-            docs = json.loads(docs_json)
-            for d in docs:
-                cited_docs.append(d["doc_id"])
-                retrieved_text += f"\n[{d['doc_id']}] {d['title']}: {d['text']}"
-
-        if self.config.tools_enabled == "docs_plus_tabular":
-            metrics_json = query_metrics(aggregate="mean_volume")
-            m_data = json.loads(metrics_json)
-            metrics_used.append(m_data)
-
-        # Step 4: LLM Drafting
-        system_prompt = "You are a professional pharma medical affairs AI assistant." if self.config.instructions_level == "detailed" else "Answer the inquiry."
-        prompt = f"Inquiry: {text}\nIntent: {intent}\nRetrieved Evidence: {retrieved_text}\nProvide a structured answer with citations."
-
-        llm_res = self.llm.call(prompt, system=system_prompt, fixture_name=f"agent_run_{intent}")
-
-        latency = (time.time() - start_time) * 1000.0
-
-        return AgentResult(
-            inquiry_id=inquiry_id,
-            intent=intent,
-            guardrail="allow",
-            escalated=False,
-            cited_docs=cited_docs,
-            metrics_used=metrics_used,
-            answer=llm_res["content"],
-            token_usage=llm_res["usage"],
-            cost=llm_res["cost"],
-            latency_ms=latency,
-        )
+def demo_inquiries() -> list[dict]:
+    """One answerable inquiry of each type."""
+    seen = {}
+    for row in inquiries():
+        if row["kind"] == "answerable":
+            seen.setdefault(row["intent"], row)
+    return list(seen.values())
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Run Agent Runtime Demo")
-    parser.add_argument("--demo", action="store_true", help="Run a demo inquiry")
-    args = parser.parse_args()
-
-    if args.demo:
-        runtime = AgentRuntime(AgentConfig())
-        res = runtime.run("CMG-99999", "Can you provide standard dosing guidelines for OncoShield?")
-        print(json.dumps(res.__dict__, indent=2))
+    argparse.ArgumentParser(description="Run one inquiry of each type (replays recordings without a key).").parse_args()
+    llm = LLM("demo")
+    print("live DeepSeek calls" if llm.live else "offline: replaying recorded DeepSeek answers")
+    agent = Agent(llm, AgentConfig(gate=False))
+    for row in demo_inquiries():
+        print(json.dumps({"inquiry": row["text"], **asdict(agent.run(row["text"]))}, indent=2))
 
 
 if __name__ == "__main__":

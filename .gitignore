@@ -1,5 +1,4 @@
 # Environment variables
-ANTHROPIC_API_KEY=your_anthropic_api_key_here
 
 # Python
 __pycache__/
@@ -40,8 +39,8 @@ env/
 
 # Artifacts
 /models/
-/results/
 /data/
 .pytest_cache/
 .coverage
 htmlcov/
+/recordings/
